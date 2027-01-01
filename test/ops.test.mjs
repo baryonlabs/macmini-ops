@@ -134,6 +134,43 @@ describe('run()', () => {
 });
 
 describe('diagnose()', () => {
+  it('runs each documented diagnosis server separately without sharing a hosted key', async t => {
+    const { diagnose } = await import('../lib/core.mjs');
+    const doc = fs.readFileSync(new URL('../docs/configuration.md', import.meta.url), 'utf8');
+    const section = doc.split('### LLM backends')[1].split('\n### ')[0];
+    const examples = [...section.matchAll(/```json\r?\n([\s\S]*?)```/g)].map(m => JSON.parse(m[1]));
+    const targets = [
+      'http://127.0.0.1:11434/v1/chat/completions',
+      'http://127.0.0.1:1234/v1/chat/completions',
+      'https://api.example.org/v1/chat/completions',
+    ];
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      calls.push({ url, ...options });
+      return Response.json({ choices: [{ message: { content: 'Sample report' } }] });
+    });
+    const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ops-doc-')), 'report.md');
+    t.after(() => fs.rmSync(path.dirname(outFile), { recursive: true, force: true }));
+    const servers = examples.filter(list => list.length === 1 && list[0].type === 'openai');
+    assert.equal(servers.length, targets.length);
+    for (const [i, backends] of servers.entries()) {
+      const target = targets.find(url => url === backends[0].baseUrl + '/chat/completions');
+      assert.ok(target);
+      const hosted = target.startsWith('https:');
+      if (hosted) {
+        assert.equal(backends[0].apiKey, '');
+        backends[0].apiKey = 'sample';
+      }
+      const report = await diagnose({ backends, agentName: 'demo', findings: [], evidence: 'demo', outFile });
+      assert.equal(report.ok, true);
+      assert.equal(calls.length, i + 1);
+      assert.equal(calls[i].url, target);
+      assert.equal(calls[i].headers.Authorization, hosted ? 'Bearer sample' : undefined);
+      assert.equal(JSON.parse(calls[i].body).model, backends[0].model);
+    }
+    assert.deepEqual(calls.map(c => c.url).sort(), targets.sort());
+  });
+
   it('falls back to the next backend and writes the report', async () => {
     const http = await import('node:http');
     const srv = http.createServer((req, res) => {

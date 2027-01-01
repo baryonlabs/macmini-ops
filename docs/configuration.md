@@ -22,12 +22,44 @@ The config file is JSON. It is found via `OPS_CONFIG`, falling back to `./config
 
 ### LLM backends
 
+Set `llm.enabled` to `true` and copy **one** array below as the value of `llm.backends`.
+Start with a small instruction model that fits in memory alongside your services.
+Check that it can handle the playbook, findings, evidence and up to 1,500 output tokens.
+
+**Ollama.** Start the server and use a model tag shown by `ollama list`.
+
 ```json
-{ "name": "local vLLM", "type": "openai", "baseUrl": "http://127.0.0.1:8000/v1", "model": "my-model", "apiKey": "", "disableThinking": true }
-{ "name": "Codex", "type": "codex", "cli": "/opt/homebrew/bin/codex" }
+[{ "name": "Ollama", "type": "openai", "baseUrl": "http://127.0.0.1:11434/v1", "model": "gemma3:1b" }]
 ```
 
-`openai` works with any OpenAI-compatible server (vLLM, Ollama `/v1`, LM Studio, a hosted API). `disableThinking` sends `chat_template_kwargs.enable_thinking=false` for Qwen3-style models. Prefer `apiKey` from a file you don't commit. The evidence sent to the model may contain service output.
+**LM Studio.** Start the local server. Replace `loaded-model` with an ID returned by
+`curl http://127.0.0.1:1234/v1/models`. Adjust the port if needed.
+
+```json
+[{ "name": "LM Studio", "type": "openai", "baseUrl": "http://127.0.0.1:1234/v1", "model": "loaded-model" }]
+```
+
+**Hosted Chat Completions.** Replace the example HTTPS root, model and empty key in your
+private `config.json`. Keep the file out of Git. Direct diagnosis reads `apiKey` literally.
+For an environment variable, use the [gateway](llm-gateway.md) with `apiKeyEnv`.
+
+```json
+[{ "name": "Hosted", "type": "openai", "baseUrl": "https://api.example.org/v1", "model": "your-model", "apiKey": "" }]
+```
+
+The client appends `/chat/completions` to the root. Every fallback can receive the same
+service output and playbook, even after a timeout. Keep hosted servers out of the list
+if evidence must stay local. Set `llm.enabled` to `false` to turn off diagnosis.
+
+**Ordered fallback.** This example tries vLLM first, then the Codex CLI. For Qwen3-style
+models, `disableThinking` sends `chat_template_kwargs.enable_thinking=false`.
+
+```json
+[
+  { "name": "local vLLM", "type": "openai", "baseUrl": "http://127.0.0.1:8000/v1", "model": "my-model", "disableThinking": true },
+  { "name": "Codex", "type": "codex", "cli": "/opt/homebrew/bin/codex" }
+]
+```
 
 ### Environment variables
 
